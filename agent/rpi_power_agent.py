@@ -101,12 +101,30 @@ THROTTLE_ENABLED = {"undervoltage", "throttled"}
 class HomeAssistant:
     """Just enough REST to call ``mqtt.publish``."""
 
-    def __init__(self, url: str, token: str, timeout: float = 15.0) -> None:
+    def __init__(self, url: str, token: str, timeout: float = 15.0, attempts: int = 3) -> None:
         self._url = url.rstrip("/")
         self._token = token
         self._timeout = timeout
+        self._attempts = attempts
 
     def publish(self, topic: str, payload: object, *, retain: bool = True) -> None:
+        """Publish once, retrying a transient failure before giving up.
+
+        Measured on the board this was written for: 850 to 1900 ms round trips on a
+        100 Mbit LAN, because the Pi itself is saturated. One dropped packet
+        should cost a second, not a cycle.
+        """
+        for attempt in range(1, self._attempts + 1):
+            try:
+                self._publish_once(topic, payload, retain=retain)
+            except (urllib.error.URLError, OSError, TimeoutError):
+                if attempt == self._attempts:
+                    raise
+                time.sleep(attempt)
+            else:
+                return
+
+    def _publish_once(self, topic: str, payload: object, *, retain: bool) -> None:
         body = json.dumps(
             {
                 "topic": topic,
@@ -511,7 +529,12 @@ class Publisher:
         }
 
     def announce(self, rails: dict[str, float]) -> int:
-        """Publish every discovery config. Retained, so this is idempotent."""
+        """Publish every discovery config. Retained, so this is idempotent.
+
+        Idempotence is what makes it safe to retry: an announcement that dies
+        halfway leaves correct retained configs for the topics it reached, and
+        the next attempt simply writes them all again.
+        """
         entities = _base_entities()
         if self._board.supports_rails:
             entities += _rail_entities(rails)
@@ -595,12 +618,13 @@ def main(argv: list[str] | None = None) -> int:
     ha = HomeAssistant(args.ha_url, token)
     publisher = Publisher(ha, board, args.node, expire_after=int(args.scan_interval * 4))
 
-    rails: dict[str, float] = {}
-    if board.supports_rails:
-        rails = _mailbox.read_rails()
-    announced = publisher.announce(rails)
-    _LOGGER.info("announced %d entities as %s_power_*", announced, args.node)
-
+    # The announcement lives inside the loop rather than before it. Discovery is
+    # seventeen sequential round-trips, and the machines that most need this
+    # agent are the ones whose network is worst — an agent that exits because
+    # Home Assistant was restarting, or because the link was slow for ten
+    # seconds, is an agent that is down exactly when the fault it exists to
+    # record is happening.
+    announced = False
     next_publish = 0.0
     failures = 0
     while True:
@@ -608,13 +632,19 @@ def main(argv: list[str] | None = None) -> int:
         if now >= next_publish:
             next_publish = now + args.scan_interval
             try:
+                if not announced:
+                    rails = _mailbox.read_rails() if board.supports_rails else {}
+                    count = publisher.announce(rails)
+                    _LOGGER.info("announced %d entities as %s_power_*", count, args.node)
+                    announced = True
                 publisher.state(board.collect())
             except MailboxError as err:
                 _LOGGER.error("mailbox read failed: %s", err)
             except (urllib.error.URLError, OSError, TimeoutError) as err:
                 failures += 1
-                # Home Assistant restarts. Say so once, then stay quiet until it
-                # is back, so a ten-minute restart is not ten minutes of log.
+                # Home Assistant restarts, and this link drops. Say so once, then
+                # stay quiet until it is back, so a ten-minute outage is not ten
+                # minutes of log on a board that is already struggling.
                 if failures in (1, 10) or failures % 100 == 0:
                     _LOGGER.warning("publish failed (%d in a row): %s", failures, err)
             else:
@@ -622,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
                     _LOGGER.info("publishing again after %d failures", failures)
                 failures = 0
             if args.once:
-                return 0
+                return 0 if announced and not failures else 1
         else:
             board.sample()
         time.sleep(min(args.sample_interval, max(0.05, next_publish - time.monotonic())))

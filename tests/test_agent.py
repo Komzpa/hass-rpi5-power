@@ -123,3 +123,30 @@ def test_state_is_not_retained():
     assert topic == "rpi_power/piaware/state"
     assert retain is False
     assert json.loads(payload) == {"throttled": 0}
+
+
+def test_publish_retries_a_transient_failure(monkeypatch):
+    monkeypatch.setattr(agent.time, "sleep", lambda _: None)
+    calls = []
+
+    def flaky(topic, payload, *, retain):
+        calls.append(topic)
+        if len(calls) < 3:
+            raise TimeoutError("timed out")
+
+    ha = agent.HomeAssistant("http://ha", "token")
+    monkeypatch.setattr(ha, "_publish_once", flaky)
+    ha.publish("rpi_power/x/state", {"a": 1})
+    assert len(calls) == 3
+
+
+def test_publish_gives_up_and_says_so(monkeypatch):
+    monkeypatch.setattr(agent.time, "sleep", lambda _: None)
+
+    def always_fails(topic, payload, *, retain):
+        raise TimeoutError("timed out")
+
+    ha = agent.HomeAssistant("http://ha", "token", attempts=2)
+    monkeypatch.setattr(ha, "_publish_once", always_fails)
+    with pytest.raises(TimeoutError):
+        ha.publish("rpi_power/x/state", {"a": 1})
