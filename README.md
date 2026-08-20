@@ -1,0 +1,126 @@
+# Raspberry Pi 5 Power
+
+[![HACS Custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz)
+
+Home Assistant sensors for the power rails of the Raspberry Pi it is running on:
+the PMIC's thirteen voltages and twelve currents, the firmware's throttle flags,
+and the kernel's undervoltage counter.
+
+If your Pi 5 randomly freezes, throttles, or drops USB devices under load, this
+tells you whether the supply is the reason — with numbers, not guesses.
+
+## Why this exists
+
+The Pi 5's rails are not in sysfs. `rpi_volt` exposes a single
+`in0_lcrit_alarm` boolean; `rp1_adc` is a different ADC on a different chip. The
+measurements themselves only exist inside the VideoCore firmware, and the only
+thing that normally asks for them is `vcgencmd`.
+
+Home Assistant Core runs in a container that has `/dev/vcio` — and no `vcgencmd`,
+with no supported way to add one. So the usual answers do not work:
+
+| Approach | Why it does not work |
+| --- | --- |
+| `command_line` sensor calling `vcgencmd` | The binary is not in the Core container and cannot be installed there |
+| SSH from another machine | A privileged container per poll; one sample a minute at best, which misses every dip |
+| An add-on publishing over MQTT | Works, but needs a broker, and the entities belong to MQTT rather than to the board |
+
+This integration talks to the firmware mailbox itself, in pure Python. No
+dependencies, no broker, no shelling out.
+
+## What you get
+
+One device, `Raspberry Pi 5 power`, with:
+
+| Entity | Notes |
+| --- | --- |
+| Input voltage | Last sample of the 5 V input |
+| Input voltage minimum | **The useful one.** Lowest sample in the update window |
+| Input voltage maximum / mean | Disabled by default |
+| Board power | Sum of volts × amps over the metered rails, input and RTC cell excluded |
+| Undervoltage events | Counted from the kernel log, `total_increasing` |
+| Undervoltage / Throttled | Live flags from `get_throttled` |
+| Undervoltage / Throttled since boot | Latched by the firmware, cleared only by a reboot |
+| ARM frequency capped, Soft temperature limit | Both halves, disabled by default |
+| 25 per-rail voltage and current sensors | `VDD_CORE`, `3V3_SYS`, `1V1_SYS`, `0V8_SW` enabled; the rest disabled |
+| SoC temperature, Samples per window, Throttle flags, Last boot | Diagnostic, disabled by default |
+
+### Sampling
+
+A brownout on a Pi lasts milliseconds. Poll once a minute and the rail reads a
+comfortable 4.8 V in every single sample while the kernel logs a dozen
+`Undervoltage detected!` lines in between.
+
+So the integration samples the rail every 2 seconds and publishes every 30
+(both configurable), and what it publishes is the **minimum over the window**
+rather than a spot check. One read costs about 25 ms, so this is cheap.
+
+The counter of kernel undervoltage reports is the ground truth: the kernel sees
+every dip, and no sampler ever will. If that number climbs, the supply is
+inadequate even when every voltage sensor looks fine.
+
+It counts what the kernel ring buffer still holds when Home Assistant starts,
+plus everything after that — not strictly "since boot", because a board that
+reports often enough will have wrapped the ring and lost the oldest records. The
+absolute number is not the signal; the slope is.
+
+## Installing
+
+### HACS
+
+1. HACS → three-dot menu → **Custom repositories**
+2. Repository `https://github.com/Komzpa/hass-rpi5-power`, type **Integration**
+3. Install, restart Home Assistant
+4. **Settings → Devices & services → Add integration → Raspberry Pi 5 Power**
+
+### Manually
+
+Copy `custom_components/rpi5_power` into your `config/custom_components/`,
+restart, then add the integration.
+
+## Requirements
+
+* A Raspberry Pi 5 (earlier boards have no metered PMIC rails).
+* Read/write access to `/dev/vcio` from wherever Home Assistant runs:
+
+| Install method | Status |
+| --- | --- |
+| Home Assistant OS | Works as-is |
+| Home Assistant Supervised | Works as-is |
+| Home Assistant Container | Add `--device /dev/vcio --device /dev/kmsg` |
+| Home Assistant Core (venv) | Add the user to the `video` group |
+
+`/dev/kmsg` is optional and only powers the undervoltage counter; without it,
+every other entity still works.
+
+## The protocol, for anyone doing this again
+
+The mailbox call is the "get gencmd result" property tag, `0x00030080`. Its
+buffer layout has one trap in it:
+
+```
+word 0  total size of this message, in bytes
+word 1  0 on request, 0x80000000 on a successful response
+word 2  0x00030080
+word 3  size of the value buffer
+word 4  request size
+word 5  error response   <-- inside the value buffer, before the string
+word 6  the command string starts HERE, NUL-terminated
+...
+last    0, the end tag
+```
+
+Word 5 is the trap. Put the command where every other property tag puts its
+payload — at the start of the value buffer — and the firmware reads it four
+bytes in. `measure_temp` arrives as `re_temp`, and the reply is a completely
+believable `error=1 error_msg="Command not registered"`, which reads like *this
+firmware does not support that command* rather than *you framed it wrong*. It
+cost an afternoon and a detour into building an add-on instead.
+
+`vcgencmd` uses a 1024-byte value buffer. A full `pmic_read_adc` reply is 909
+bytes, close enough to the edge that one more rail in a future firmware would
+truncate silently, so this uses 4096.
+
+## Licence
+
+MIT.

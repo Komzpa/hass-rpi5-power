@@ -1,0 +1,30 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Raspberry Pi 5 power",
+        "description": "The PMIC answered. Home Assistant will read the board's power rails, the throttle flags and the kernel's undervoltage counter."
+      }
+    },
+    "abort": {
+      "already_configured": "This board is already set up.",
+      "cannot_open": "Cannot reach the firmware mailbox: {error}\n\nHome Assistant needs read/write access to /dev/vcio. On Home Assistant OS this works out of the box; in a container, pass --device /dev/vcio; in a venv install, add the user to the video group.",
+      "no_pmic": "The firmware mailbox works but reports no PMIC rails: {error}\n\nThis integration needs a Raspberry Pi 5; earlier boards have no metered rails."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sampling",
+        "data": {
+          "sample_interval": "Seconds between PMIC samples",
+          "scan_interval": "Seconds between Home Assistant updates"
+        },
+        "data_description": {
+          "sample_interval": "How often the rail is measured. Dips are short, so measuring often is what makes the published minimum meaningful. One read costs about 25 ms.",
+          "scan_interval": "How often the summary reaches Home Assistant. Every update is a row in the recorder, so leave this well above the sample interval."
+        }
+      }
+    }
+  }
+}
