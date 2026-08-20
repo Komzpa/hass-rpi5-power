@@ -28,3 +28,9 @@ THROTTLE_BITS: Final = {
     "soft_temperature_limit": 3,
 }
 THROTTLE_SINCE_BOOT_SHIFT: Final = 16
+
+#: How much wall clock the source-resistance fit looks back over. Long enough
+#: for the machine's own load to move without anyone forcing it, short enough
+#: that a supply which degrades today is not averaged with how it behaved an
+#: hour ago.
+SOURCE_WINDOW_SECONDS: Final = 900

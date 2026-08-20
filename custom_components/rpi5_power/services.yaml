@@ -1,0 +1,19 @@
+measure_source_resistance:
+  fields:
+    levels:
+      required: false
+      default: 4
+      selector:
+        number:
+          min: 2
+          max: 6
+          mode: slider
+    seconds_per_level:
+      required: false
+      default: 6
+      selector:
+        number:
+          min: 3
+          max: 30
+          unit_of_measurement: s
+          mode: slider

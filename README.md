@@ -55,6 +55,11 @@ One device, `Raspberry Pi power`, with:
 | 25 per-rail voltage and current sensors | On boards that expose them; `VDD_CORE`, `3V3_SYS`, `1V1_SYS`, `0V8_SW` enabled; the rest disabled |
 | SoC temperature, Samples per window, Throttle flags, Last boot | Diagnostic, disabled by default |
 
+| Supply source resistance | **The headline number.** How far the rail falls per amp drawn |
+| Supply open-circuit voltage | What the supply actually produces unloaded — often not the 5.0 V on the label |
+| Input current (estimated) | Metered rails referred back to the input |
+| Voltage lost in the supply path | Open-circuit minus what the board sees, right now. Disabled by default |
+
 ### Sampling
 
 A brownout on a Pi lasts milliseconds. Poll once a minute and the rail reads a
@@ -73,6 +78,58 @@ It counts what the kernel ring buffer still holds when Home Assistant starts,
 plus everything after that — not strictly "since boot", because a board that
 reports often enough will have wrapped the ring and lost the oldest records. The
 absolute number is not the signal; the slope is.
+
+### Is it the supply, or is it the wiring?
+
+A Pi that browns out is almost always diagnosed by current: is the supply really
+delivering its rated amps, is the NVMe drawing more than expected. That framing
+hides the more common fault, because what matters is not how many amps the
+supply *can* produce but **how far the rail falls per amp actually drawn**.
+
+The board is its own load and it varies constantly, so no special equipment is
+needed. Sample the input voltage and the current at the same instant, often
+enough, and the pairs land on a line:
+
+```
+V = V_oc − R × I
+```
+
+The intercept is the supply's real setpoint. The gradient is the series
+resistance of everything between the regulator and the board. The integration
+fits both continuously over a rolling 15-minute window and publishes them as
+sensors, so the diagnosis reads directly off the dashboard:
+
+* **High resistance, sane open-circuit voltage** — the supply is fine and the
+  path is not. Look at the leads, the connector, or a converter without remote
+  sense. A bigger supply makes this *worse*, not better: it lets the board pull
+  more current through the same resistance.
+* **Low resistance, low open-circuit voltage** — the wiring is fine and the
+  supply is set too low. Trim it up if you can.
+* **Both bad** — start with the wiring; you cannot judge a supply through a
+  lossy path.
+
+The measurement that motivated this read **300 mΩ**, which is 0.3 V lost per
+amp. At 5 A that path alone would drop 1.5 V and leave 3.5 V at the board — so
+no supply rated in amps could have fixed it, and the months spent looking for a
+better one were spent on the wrong axis.
+
+Two honesty notes, both visible as attributes on the sensor:
+
+* The PMIC does not meter the 5 V input, so the current is derived from the
+  rails it does meter. Loads it cannot see — USB, the HAT header, an NVMe — are
+  missing, making the absolute current a lower bound. The **fit does not care**:
+  a constant hidden load shifts every point equally along the current axis,
+  which moves the intercept and leaves the gradient alone. That is exactly what
+  `test_a_constant_unmetered_load_moves_the_intercept_not_the_gradient` pins.
+* `r_squared` is the trust signal. A window where the machine sat still has no
+  gradient to offer, so the sensor reports nothing at all rather than inventing
+  one — the fit is refused below 0.15 A of spread or 30 points.
+
+If the machine is too idle to produce spread on its own, call the
+`rpi5_power.measure_source_resistance` action. It walks the CPU up through a few
+load levels, measures at each, and returns the fit — including
+`voltage_at_5a`, the number that ends the argument. It pegs the cores for about
+half a minute, which is why it is a manual action and not a schedule.
 
 ## Installing
 

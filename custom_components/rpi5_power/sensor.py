@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -33,6 +34,7 @@ class Rpi5PowerSensorDescription(SensorEntityDescription):
     """A sensor reading straight off the coordinator."""
 
     value_fn: Callable[[Rpi5PowerCoordinator], StateType | datetime]
+    attrs_fn: Callable[[Rpi5PowerCoordinator], dict[str, Any]] | None = None
 
 
 BASE_SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
@@ -121,6 +123,61 @@ RAIL_SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
         icon="mdi:counter",
         value_fn=lambda c: c.data.samples,
     ),
+    Rpi5PowerSensorDescription(
+        key="input_current",
+        name="Input current (estimated)",
+        device_class=SensorDeviceClass.CURRENT,
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=3,
+        value_fn=lambda c: c.data.input_current,
+    ),
+    Rpi5PowerSensorDescription(
+        key="source_resistance",
+        name="Supply source resistance",
+        native_unit_of_measurement="mΩ",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        icon="mdi:resistor",
+        value_fn=lambda c: (
+            round(c.data.source.resistance * 1000, 1)
+            if c.data.source.resistance is not None
+            else None
+        ),
+        attrs_fn=lambda c: {
+            "r_squared": round(c.data.source.r_squared, 3)
+            if c.data.source.r_squared is not None
+            else None,
+            "points": c.data.source.points,
+            "current_span_a": round(c.data.source.current_span, 3),
+            "volts_lost_per_amp": round(c.data.source.resistance, 3)
+            if c.data.source.resistance is not None
+            else None,
+        },
+    ),
+    Rpi5PowerSensorDescription(
+        key="open_circuit_voltage",
+        name="Supply open-circuit voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=3,
+        value_fn=lambda c: c.data.source.open_circuit,
+    ),
+    Rpi5PowerSensorDescription(
+        key="voltage_drop",
+        name="Voltage lost in the supply path",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=3,
+        entity_registry_enabled_default=False,
+        value_fn=lambda c: (
+            round(c.data.source.open_circuit - c.data.input_voltage, 4)
+            if c.data.source.open_circuit is not None and c.data.input_voltage is not None
+            else None
+        ),
+    ),
 )
 
 UNDERVOLTAGE_EVENTS = Rpi5PowerSensorDescription(
@@ -168,6 +225,12 @@ class Rpi5PowerSensor(Rpi5PowerEntity, SensorEntity):
     @property
     def native_value(self) -> StateType | datetime:
         return self.entity_description.value_fn(self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator)
 
 
 class Rpi5RailSensor(Rpi5PowerEntity, SensorEntity):

@@ -26,5 +26,21 @@
         }
       }
     }
+  },
+  "services": {
+    "measure_source_resistance": {
+      "name": "Measure supply source resistance",
+      "description": "Walks the CPU through a few load levels and measures the 5 V rail at each, then fits the line through all of it. Use this when the machine is too idle for the passive fit to have any spread to work with. It pegs the cores for about half a minute.",
+      "fields": {
+        "levels": {
+          "name": "Load levels",
+          "description": "How many steps to walk, doubling each time: idle, 1, 2, 4, 8 busy loops."
+        },
+        "seconds_per_level": {
+          "name": "Seconds per level",
+          "description": "How long to measure at each step, after two seconds of settling."
+        }
+      }
+    }
   }
 }
