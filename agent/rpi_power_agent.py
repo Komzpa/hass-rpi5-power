@@ -522,8 +522,10 @@ class Publisher:
                 **entity,
                 "state_topic": self._state_topic,
                 "unique_id": f"rpi_power_{self._node}_{key}",
-                # Seeds the entity_id, so it is predictable instead of derived
-                # from whatever the device happens to be named today.
+                # A hint, not a guarantee: with a device name present Home
+                # Assistant builds the entity_id from device name plus entity
+                # name and this is ignored. It costs nothing and it is what
+                # decides the id on any setup where that is not true.
                 "object_id": f"{self._node}_power_{key}",
                 "device": self._device,
                 # There is no last-will through a service call, so staleness is

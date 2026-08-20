@@ -1,0 +1,40 @@
+# Reports a Raspberry Pi's power telemetry to a Home Assistant somewhere else.
+#
+#   sudo install -m 0644 rpi-power-agent.service /etc/systemd/system/
+#   sudo systemctl enable --now rpi-power-agent
+#
+# Runs unprivileged. /dev/vcio is root:video 0660 and /dev/kmsg is world
+# readable, so membership in `video` is the whole of what this needs — put the
+# service user in that group rather than running it as root.
+
+[Unit]
+Description=Raspberry Pi power telemetry agent
+Documentation=https://github.com/Komzpa/hass-rpi5-power
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+SupplementaryGroups=video
+# HA_URL and HA_TOKEN. Keep it 0600 root:root: systemd reads it before it drops
+# privileges, so the service user never needs to be able to read the token.
+EnvironmentFile=/etc/rpi-power-agent.env
+ExecStart=/usr/bin/python3 /opt/rpi-power-agent/rpi_power_agent.py
+Restart=always
+RestartSec=10
+
+# The agent reads two character devices and speaks HTTP. Nothing else.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

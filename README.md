@@ -145,6 +145,48 @@ half a minute, which is why it is a manual action and not a schedule.
 Copy `custom_components/rpi5_power` into your `config/custom_components/`,
 restart, then add the integration.
 
+## Other Pis in the house
+
+The integration reads the board Home Assistant itself runs on. For every other
+Pi, `agent/rpi_power_agent.py` reports the same telemetry from wherever it is.
+It reuses the same four modules the integration uses, so both halves stay one
+implementation, and it publishes MQTT discovery — the entities look and behave
+like the integration's, on their own device page.
+
+It needs no packages outside the standard library, and no broker credentials:
+it calls Home Assistant's `mqtt.publish` service with a long-lived token, which
+is narrower than an MQTT user account and revocable on its own.
+
+```bash
+sudo mkdir -p /opt/rpi-power-agent
+sudo cp agent/rpi_power_agent.py \
+        custom_components/rpi5_power/{mailbox,kmsg,resistance,const}.py \
+        /opt/rpi-power-agent/
+
+printf 'HA_URL=http://homeassistant.local:8123\nHA_TOKEN=%s\n' "$TOKEN" \
+  | sudo tee /etc/rpi-power-agent.env >/dev/null
+sudo chmod 0600 /etc/rpi-power-agent.env
+
+sudo install -m 0644 agent/rpi-power-agent.service /etc/systemd/system/
+sudo systemctl enable --now rpi-power-agent
+```
+
+Entity ids are `sensor.<node>_power_*`, where `<node>` defaults to the hostname
+and can be set with `--node`. Try it before installing the unit:
+
+```bash
+HA_URL=... HA_TOKEN=... python3 agent/rpi_power_agent.py --once -v
+```
+
+A service call carries no last will, so the agent going away is detected from
+the Home Assistant side: every entity is published with `expire_after`, and goes
+unavailable four missed cycles after the agent stops. State is deliberately
+published unretained, so a restart cannot bring back an old reading looking
+current.
+
+The MQTT integration must be configured in Home Assistant, since that is what
+provides `mqtt.publish` and consumes the discovery topics.
+
 ## Requirements
 
 * A Raspberry Pi with firmware support for `get_throttled`.
