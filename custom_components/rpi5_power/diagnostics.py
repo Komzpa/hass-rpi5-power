@@ -19,6 +19,8 @@ async def async_get_config_entry_diagnostics(
         "hardware": {
             "model": coordinator.hardware.model,
             "firmware": coordinator.hardware.firmware,
+            "supports_rails": coordinator.hardware.supports_rails,
+            "device_name": coordinator.hardware.device_name,
             "boot_time": coordinator.hardware.boot_time.isoformat()
             if coordinator.hardware.boot_time
             else None,

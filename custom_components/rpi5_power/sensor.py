@@ -35,7 +35,36 @@ class Rpi5PowerSensorDescription(SensorEntityDescription):
     value_fn: Callable[[Rpi5PowerCoordinator], StateType | datetime]
 
 
-SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
+BASE_SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
+    Rpi5PowerSensorDescription(
+        key="soc_temperature",
+        name="SoC temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_registry_enabled_default=False,
+        value_fn=lambda c: c.data.temperature,
+    ),
+    Rpi5PowerSensorDescription(
+        key="throttled_raw",
+        name="Throttle flags",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        icon="mdi:speedometer-slow",
+        value_fn=lambda c: f"0x{c.data.throttled:x}",
+    ),
+    Rpi5PowerSensorDescription(
+        key="last_boot",
+        name="Last boot",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda c: c.hardware.boot_time,
+    ),
+)
+
+RAIL_SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
     Rpi5PowerSensorDescription(
         key="input_voltage",
         name="Input voltage",
@@ -84,16 +113,6 @@ SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
         value_fn=lambda c: c.data.board_power,
     ),
     Rpi5PowerSensorDescription(
-        key="soc_temperature",
-        name="SoC temperature",
-        device_class=SensorDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        state_class=SensorStateClass.MEASUREMENT,
-        suggested_display_precision=1,
-        entity_registry_enabled_default=False,
-        value_fn=lambda c: c.data.temperature,
-    ),
-    Rpi5PowerSensorDescription(
         key="samples",
         name="Samples per window",
         state_class=SensorStateClass.MEASUREMENT,
@@ -101,22 +120,6 @@ SENSORS: tuple[Rpi5PowerSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         icon="mdi:counter",
         value_fn=lambda c: c.data.samples,
-    ),
-    Rpi5PowerSensorDescription(
-        key="throttled_raw",
-        name="Throttle flags",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        icon="mdi:speedometer-slow",
-        value_fn=lambda c: f"0x{c.data.throttled:x}",
-    ),
-    Rpi5PowerSensorDescription(
-        key="last_boot",
-        name="Last boot",
-        device_class=SensorDeviceClass.TIMESTAMP,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        value_fn=lambda c: c.hardware.boot_time,
     ),
 )
 
@@ -136,13 +139,18 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [
-        Rpi5PowerSensor(coordinator, description) for description in SENSORS
+        Rpi5PowerSensor(coordinator, description) for description in BASE_SENSORS
     ]
+    if coordinator.hardware.supports_rails:
+        entities.extend(
+            Rpi5PowerSensor(coordinator, description) for description in RAIL_SENSORS
+        )
     if coordinator.undervoltage_counter_available:
         entities.append(Rpi5PowerSensor(coordinator, UNDERVOLTAGE_EVENTS))
-    entities.extend(
-        Rpi5RailSensor(coordinator, rail) for rail in sorted(coordinator.data.rails)
-    )
+    if coordinator.hardware.supports_rails:
+        entities.extend(
+            Rpi5RailSensor(coordinator, rail) for rail in sorted(coordinator.data.rails)
+        )
     async_add_entities(entities)
 
 

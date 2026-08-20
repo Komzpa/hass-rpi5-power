@@ -21,7 +21,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import Rpi5PowerConfigEntry
-from .mailbox import MailboxError, read_rails
+from .mailbox import MailboxError, read_throttled
 
 OPTIONS_SCHEMA = vol.Schema(
     {
@@ -47,19 +47,16 @@ class Rpi5PowerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
 
         try:
-            await self.hass.async_add_executor_job(read_rails)
+            await self.hass.async_add_executor_job(read_throttled)
         except MailboxError as err:
-            # Two very different failures, and the user can act on both: a
-            # missing or unreadable /dev/vcio is a deployment problem, while a
-            # working mailbox that has no PMIC is simply an older board.
-            reason = "cannot_open" if "cannot open" in str(err) else "no_pmic"
+            reason = "cannot_open" if "cannot open" in str(err) else "unsupported"
             return self.async_abort(
                 reason=reason, description_placeholders={"error": str(err)}
             )
 
         if user_input is None:
             return self.async_show_form(step_id="user")
-        return self.async_create_entry(title="Raspberry Pi 5 power", data={})
+        return self.async_create_entry(title="Raspberry Pi power", data={})
 
     @staticmethod
     @callback

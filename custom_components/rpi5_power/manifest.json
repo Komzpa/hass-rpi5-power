@@ -1,6 +1,6 @@
 {
   "domain": "rpi5_power",
-  "name": "Raspberry Pi 5 Power",
+  "name": "Raspberry Pi power",
   "codeowners": ["@Komzpa"],
   "config_flow": true,
   "documentation": "https://github.com/Komzpa/hass-rpi5-power",
@@ -8,5 +8,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Komzpa/hass-rpi5-power/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

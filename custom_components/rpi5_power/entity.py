@@ -20,7 +20,7 @@ class Rpi5PowerEntity(CoordinatorEntity[Rpi5PowerCoordinator]):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Raspberry Pi 5 power",
+            name=coordinator.hardware.device_name,
             manufacturer="Raspberry Pi Ltd",
             model=coordinator.hardware.model,
             sw_version=coordinator.hardware.firmware,

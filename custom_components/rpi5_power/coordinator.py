@@ -40,9 +40,11 @@ MODEL_PATH = "/proc/device-tree/model"
 class Hardware:
     """What the board says about itself. Read once, at setup."""
 
-    model: str = "Raspberry Pi 5"
+    model: str = "Raspberry Pi"
     firmware: str | None = None
     boot_time: datetime | None = None
+    supports_rails: bool = False
+    device_name: str = "Raspberry Pi power"
 
 
 @dataclass
@@ -97,7 +99,7 @@ class Rpi5PowerCoordinator(DataUpdateCoordinator[Rpi5PowerData]):
 
     @staticmethod
     def _read_hardware() -> Hardware:
-        model = "Raspberry Pi 5"
+        model = "Raspberry Pi"
         with suppress(OSError):
             # Device tree strings are NUL-terminated.
             raw = Path(MODEL_PATH).read_bytes().decode(errors="replace")
@@ -107,7 +109,20 @@ class Rpi5PowerCoordinator(DataUpdateCoordinator[Rpi5PowerData]):
             boot_time = dt_util.utcnow() - timedelta(seconds=uptime)
         except (OSError, ValueError, IndexError):
             boot_time = None
-        return Hardware(model=model, firmware=read_firmware(), boot_time=boot_time)
+        try:
+            read_rails()
+        except MailboxError as err:
+            _LOGGER.debug("board has no PMIC rails: %s", err)
+            supports_rails = False
+        else:
+            supports_rails = True
+        return Hardware(
+            model=model,
+            firmware=read_firmware(),
+            boot_time=boot_time,
+            supports_rails=supports_rails,
+            device_name=f"{model} power" if supports_rails else "Raspberry Pi power",
+        )
 
     # -- sampling ---------------------------------------------------------- #
 
@@ -117,6 +132,8 @@ class Rpi5PowerCoordinator(DataUpdateCoordinator[Rpi5PowerData]):
 
     def _sample(self) -> None:
         """One PMIC read, ~25 ms. Failures are not fatal: the window survives."""
+        if not self.hardware.supports_rails:
+            return
         try:
             rails = read_rails()
         except MailboxError as err:
@@ -133,15 +150,24 @@ class Rpi5PowerCoordinator(DataUpdateCoordinator[Rpi5PowerData]):
 
     def _collect(self) -> Rpi5PowerData:
         try:
-            rails = read_rails()
             throttled = read_throttled()
         except MailboxError as err:
             raise UpdateFailed(str(err)) from err
 
-        self._rails = rails
-        if (ext5v := rails.get("EXT5V_V")) is not None:
-            self._window.append(ext5v)
-        window, self._window = self._window, []
+        rails: dict[str, float] = {}
+        window: list[float] = []
+        if self.hardware.supports_rails:
+            try:
+                rails = read_rails()
+            except MailboxError as err:
+                raise UpdateFailed(str(err)) from err
+            self._rails = rails
+            if (ext5v := rails.get("EXT5V_V")) is not None:
+                self._window.append(ext5v)
+            window, self._window = self._window, []
+        else:
+            self._rails = {}
+            self._window = []
 
         return Rpi5PowerData(
             rails=rails,

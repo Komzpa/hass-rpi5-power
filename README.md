@@ -1,13 +1,23 @@
-# Raspberry Pi 5 Power
+# Raspberry Pi Power
 
 [![HACS Custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz)
 
-Home Assistant sensors for the power rails of the Raspberry Pi it is running on:
-the PMIC's thirteen voltages and twelve currents, the firmware's throttle flags,
-and the kernel's undervoltage counter.
+Home Assistant sensors for Raspberry Pi power and throttling telemetry: the
+firmware's throttle flags, the kernel's undervoltage counter, and, on boards
+that expose them, the PMIC's thirteen voltages and twelve currents.
 
-If your Pi 5 randomly freezes, throttles, or drops USB devices under load, this
+If your Pi randomly freezes, throttles, or drops USB devices under load, this
 tells you whether the supply is the reason — with numbers, not guesses.
+
+## Modes
+
+| Board family | What the integration exposes |
+| --- | --- |
+| Boards whose firmware exposes `pmic_read_adc` | Rail voltages and currents, input-voltage min/max/mean, board power, throttle flags, temperature, undervoltage counter |
+| Other Raspberry Pi models with `get_throttled` | Throttle flags, SoC temperature, undervoltage counter |
+
+The full rail view is the original Pi 5 target. Older boards still have useful
+firmware telemetry even though they have no metered PMIC rails.
 
 ## Why this exists
 
@@ -30,19 +40,19 @@ dependencies, no broker, no shelling out.
 
 ## What you get
 
-One device, `Raspberry Pi 5 power`, with:
+One device, `Raspberry Pi power`, with:
 
 | Entity | Notes |
 | --- | --- |
-| Input voltage | Last sample of the 5 V input |
-| Input voltage minimum | **The useful one.** Lowest sample in the update window |
+| Input voltage | Last sample of the 5 V input, on boards with PMIC rails |
+| Input voltage minimum | **The useful one.** Lowest sample in the update window, on boards with PMIC rails |
 | Input voltage maximum / mean | Disabled by default |
 | Board power | Sum of volts × amps over the metered rails, input and RTC cell excluded |
 | Undervoltage events | Counted from the kernel log, `total_increasing` |
 | Undervoltage / Throttled | Live flags from `get_throttled` |
 | Undervoltage / Throttled since boot | Latched by the firmware, cleared only by a reboot |
 | ARM frequency capped, Soft temperature limit | Both halves, disabled by default |
-| 25 per-rail voltage and current sensors | `VDD_CORE`, `3V3_SYS`, `1V1_SYS`, `0V8_SW` enabled; the rest disabled |
+| 25 per-rail voltage and current sensors | On boards that expose them; `VDD_CORE`, `3V3_SYS`, `1V1_SYS`, `0V8_SW` enabled; the rest disabled |
 | SoC temperature, Samples per window, Throttle flags, Last boot | Diagnostic, disabled by default |
 
 ### Sampling
@@ -80,7 +90,8 @@ restart, then add the integration.
 
 ## Requirements
 
-* A Raspberry Pi 5 (earlier boards have no metered PMIC rails).
+* A Raspberry Pi with firmware support for `get_throttled`.
+* PMIC rail entities require firmware support for `pmic_read_adc`.
 * Read/write access to `/dev/vcio` from wherever Home Assistant runs:
 
 | Install method | Status |
