@@ -131,6 +131,10 @@ load levels, measures at each, and returns the fit — including
 `voltage_at_5a`, the number that ends the argument. It pegs the cores for about
 half a minute, which is why it is a manual action and not a schedule.
 
+If the action cannot fit a model, its `reason` explains which condition failed.
+Enough samples and current variation are not sufficient when reported voltage
+stays flat or rises with load. See the [measured example and regression data](docs/supply-model-voltage-rise.md).
+
 ## Installing
 
 ### HACS

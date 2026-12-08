@@ -108,7 +108,5 @@ async def async_run_ramp(
         result["voltage_at_5a"] = round(fit.open_circuit - fit.resistance * 5.0, 2)
     else:
         result["source_resistance_mohm"] = None
-        result["reason"] = (
-            "not enough spread in the load - try more levels or longer per level"
-        )
+        result["reason"] = fit.reason
     return result

@@ -53,6 +53,7 @@ class SourceFit:
     r_squared: float | None = None
     current_span: float = 0.0
     points: int = 0
+    reason: str | None = None
 
     @property
     def usable(self) -> bool:
@@ -70,12 +71,16 @@ def fit_source(points: Sequence[tuple[float, float]]) -> SourceFit:
     """Least-squares fit of V = V_oc - R*I over (current, voltage) pairs."""
     n = len(points)
     if n < MIN_POINTS:
-        return SourceFit(points=n)
+        return SourceFit(points=n, reason="not enough samples - try longer per level")
 
     currents = [i for i, _ in points]
     span = max(currents) - min(currents)
     if span < MIN_CURRENT_SPAN:
-        return SourceFit(current_span=span, points=n)
+        return SourceFit(
+            current_span=span,
+            points=n,
+            reason="not enough spread in the load - try more levels or longer per level",
+        )
 
     sum_i = sum(currents)
     sum_v = sum(v for _, v in points)
@@ -83,7 +88,13 @@ def fit_source(points: Sequence[tuple[float, float]]) -> SourceFit:
     sum_iv = sum(i * v for i, v in points)
     denominator = n * sum_ii - sum_i * sum_i
     if denominator == 0:
-        return SourceFit(current_span=span, points=n)
+        return SourceFit(
+            current_span=span,
+            points=n,
+            reason=(
+                "current samples have zero numerical variance - cannot fit supply resistance"
+            ),
+        )
 
     gradient = (n * sum_iv - sum_i * sum_v) / denominator
     intercept = (sum_v - gradient * sum_i) / n
@@ -93,9 +104,17 @@ def fit_source(points: Sequence[tuple[float, float]]) -> SourceFit:
     residual = sum((v - (intercept + gradient * i)) ** 2 for i, v in points)
     r_squared = 1.0 - residual / total if total > 0 else None
 
-    # A rail that rises under load is not a rail, it is a bad measurement.
+    # Passive series resistance requires voltage to fall as current increases.
     if gradient >= 0:
-        return SourceFit(r_squared=r_squared, current_span=span, points=n)
+        return SourceFit(
+            r_squared=r_squared,
+            current_span=span,
+            points=n,
+            reason=(
+                "voltage did not decrease as current increased - "
+                "a passive-resistance supply model cannot be fitted"
+            ),
+        )
 
     return SourceFit(
         resistance=-gradient,
